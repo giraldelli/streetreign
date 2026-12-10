@@ -37,6 +37,7 @@ namespace StreetsReign.Characters
         [SerializeField] private LayerMask targetMask = ~0;
         [SerializeField] private Transform cameraTransform;
         [SerializeField] private bool isPlayer = false;
+        [SerializeField] private float damageMultiplier = 1f;
 
         public FighterState State { get; private set; } = FighterState.IdleMove;
         public CombatantHealth Health { get; private set; }
@@ -52,6 +53,14 @@ namespace StreetsReign.Characters
         private PlayerInputReader _input;
         private Renderer _renderer;
         private Animator _animator;
+        private Transform _visualTransform;
+        private Vector3 _baseVisualLocalPos;
+        private float _calibratedLocalY;
+        private bool _hasCalibratedGroundY;
+        private Transform _leftFootBone;
+        private Transform _rightFootBone;
+        private Transform _leftToeBone;
+        private Transform _rightToeBone;
         private Color _baseColor = Color.white;
 
         private Vector3 _velocity;
@@ -118,6 +127,7 @@ namespace StreetsReign.Characters
 
             Hurtbox.EnsureHurtboxes(gameObject);
             _hitboxes = AttackHitbox.EnsureHitboxes(gameObject);
+            CacheVisualGrounding();
 
             if (_renderer != null)
             {
@@ -379,6 +389,100 @@ namespace StreetsReign.Characters
                     }
                 }
             }
+        }
+
+        public void RefreshVisualReferences()
+        {
+            _renderer = GetComponentInChildren<Renderer>(false);
+            _animator = GetComponentInChildren<Animator>(false);
+            if (_renderer != null)
+            {
+                _baseColor = _renderer.material.color;
+            }
+            Hurtbox.EnsureHurtboxes(gameObject);
+            _hitboxes = AttackHitbox.EnsureHitboxes(gameObject);
+            CacheVisualGrounding();
+        }
+
+        private void CacheVisualGrounding()
+        {
+            _visualTransform = _animator != null ? _animator.transform : null;
+            _baseVisualLocalPos = _visualTransform != null ? _visualTransform.localPosition : Vector3.zero;
+            _calibratedLocalY = _baseVisualLocalPos.y;
+            _hasCalibratedGroundY = false;
+            _leftFootBone = null;
+            _rightFootBone = null;
+            _leftToeBone = null;
+            _rightToeBone = null;
+
+            if (_animator != null && _animator.isHuman)
+            {
+                _leftFootBone = _animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                _rightFootBone = _animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                _leftToeBone = _animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                _rightToeBone = _animator.GetBoneTransform(HumanBodyBones.RightToes);
+            }
+        }
+
+        private void LateUpdate()
+        {
+            GroundVisualFeet();
+        }
+
+        /// <summary>
+        /// Calibrates and maintains the visual root Y offset so feet rest on the floor in Idle
+        /// without snapping frame-by-frame to heel/toe roll during walk/run steps.
+        /// </summary>
+        private void GroundVisualFeet()
+        {
+            if (_visualTransform == null || _animator == null || !_animator.isHuman) return;
+            if (_leftFootBone == null && _rightFootBone == null && _leftToeBone == null && _rightToeBone == null) return;
+
+            Vector3 localPos = _visualTransform.localPosition;
+            bool shouldGround = _controller != null && _controller.enabled && _controller.isGrounded && State != FighterState.KO && _velocity.y <= 0.1f;
+
+            if (shouldGround)
+            {
+                bool isIdleOrSettling = State == FighterState.IdleMove && _animator.GetFloat(AnimMoveSpeed) < 0.15f;
+                if (!_hasCalibratedGroundY || isIdleOrSettling)
+                {
+                    float groundY = transform.position.y - _controller.skinWidth;
+                    float lowestSoleY = float.MaxValue;
+
+                    if (_leftFootBone != null) lowestSoleY = Mathf.Min(lowestSoleY, _leftFootBone.position.y - 0.06f);
+                    if (_rightFootBone != null) lowestSoleY = Mathf.Min(lowestSoleY, _rightFootBone.position.y - 0.06f);
+                    if (_leftToeBone != null) lowestSoleY = Mathf.Min(lowestSoleY, _leftToeBone.position.y - 0.02f);
+                    if (_rightToeBone != null) lowestSoleY = Mathf.Min(lowestSoleY, _rightToeBone.position.y - 0.02f);
+
+                    if (lowestSoleY < float.MaxValue)
+                    {
+                        float deltaY = groundY - lowestSoleY;
+                        if (Mathf.Abs(deltaY) > 0.008f || !_hasCalibratedGroundY)
+                        {
+                            float desiredY = Mathf.Clamp(localPos.y + deltaY, _baseVisualLocalPos.y - 0.60f, _baseVisualLocalPos.y + 0.40f);
+                            _calibratedLocalY = _hasCalibratedGroundY
+                                ? Mathf.Lerp(_calibratedLocalY, desiredY, 10f * Time.deltaTime)
+                                : desiredY;
+                            _hasCalibratedGroundY = true;
+                        }
+                    }
+                }
+
+                localPos.y = Mathf.Lerp(localPos.y, _calibratedLocalY, 14f * Time.deltaTime);
+            }
+            else
+            {
+                localPos.y = Mathf.Lerp(localPos.y, _baseVisualLocalPos.y, 12f * Time.deltaTime);
+            }
+
+            _visualTransform.localPosition = localPos;
+        }
+
+        public void ApplyProfileModifiers(float speedMult, float dmgMult)
+        {
+            moveSpeed *= Mathf.Max(0.5f, speedMult);
+            runSpeed *= Mathf.Max(0.5f, speedMult);
+            damageMultiplier = Mathf.Max(0.5f, dmgMult);
         }
 
         public void SetAIMoveDirection(Vector3 worldDir)
@@ -755,7 +859,7 @@ namespace StreetsReign.Characters
                 if (targetHealth == null || targetHealth == Health || targetHealth.TeamId == Health.TeamId || alreadyHit.Contains(targetHealth)) continue;
 
                 BodyRegion hitRegion = hurtbox != null ? hurtbox.Region : BodyRegion.Torso;
-                float finalDamage = hurtbox != null ? move.damage * hurtbox.DamageMultiplier : move.damage;
+                float finalDamage = (hurtbox != null ? move.damage * hurtbox.DamageMultiplier : move.damage) * damageMultiplier;
                 Vector3 knockDir = targetHealth.transform.position - transform.position;
                 knockDir.y = 0f;
                 if (knockDir.sqrMagnitude < 0.001f) knockDir = transform.forward;

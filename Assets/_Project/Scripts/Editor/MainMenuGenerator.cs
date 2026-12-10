@@ -17,22 +17,7 @@ namespace StreetsReign.Editor
         private const string MainMenuScenePath = "Assets/_Project/Scenes/MainMenu.unity";
         private const string ArenaScenePath = "Assets/_Project/Scenes/Arena_Prototype.unity";
         private const string AnimatorControllerPath = "Assets/_Project/Art/Animations/Memphiscouro/FighterAnimatorController.controller";
-
-        private static readonly string[] CharacterFolders =
-        {
-            "Assets/_Project/Art/Models/Personagens/Memphiscouro2",
-            "Assets/_Project/Art/Models/Personagens/JohnJacksonDuran",
-            "Assets/_Project/Art/Models/Personagens/CharleneCampos"
-        };
-
-        private static readonly string[] CharacterMaterials =
-        {
-            "Assets/_Project/Art/Materials/Memphiscouro2_Mat.mat",
-            "Assets/_Project/Art/Materials/JohnJacksonDuran_Mat.mat",
-            "Assets/_Project/Art/Materials/CharleneCampos_Mat.mat"
-        };
-
-        private static readonly float[] CharacterHeights = { 1.85f, 1.95f, 1.68f };
+        private const string CharleneAnimatorControllerPath = "Assets/_Project/Art/Animations/CharleneCampos/CharleneAnimatorController.controller";
 
         [MenuItem("StreetsReign/Setup Main Menu Scene")]
         public static void CreateMainMenuScene()
@@ -123,30 +108,44 @@ namespace StreetsReign.Editor
             stageObj.transform.position = new Vector3(-1.35f, 0.1f, -2.5f);
             stageObj.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
 
-            RuntimeAnimatorController ctrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(AnimatorControllerPath);
-            GameObject[] models = new GameObject[CharacterFolders.Length];
+            RuntimeAnimatorController defaultCtrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(AnimatorControllerPath);
+            RuntimeAnimatorController charleneCtrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(CharleneAnimatorControllerPath);
+            CharacterProfile[] profiles = GameMatchConfig.Profiles;
+            GameObject[] models = new GameObject[profiles.Length];
 
-            for (int i = 0; i < CharacterFolders.Length; i++)
+            for (int i = 0; i < profiles.Length; i++)
             {
-                string[] guids = AssetDatabase.FindAssets("t:Model", new[] { CharacterFolders[i] });
+                CharacterProfile profile = profiles[i];
+                if (string.IsNullOrEmpty(profile.modelFolder) || !AssetDatabase.IsValidFolder(profile.modelFolder)) continue;
+
+                string[] guids = AssetDatabase.FindAssets("t:Model", new[] { profile.modelFolder });
                 if (guids != null && guids.Length > 0)
                 {
                     string path = AssetDatabase.GUIDToAssetPath(guids[0]);
+                    if (AssetImporter.GetAtPath(path) is ModelImporter mi && mi.animationType != ModelImporterAnimationType.Human)
+                    {
+                        mi.animationType = ModelImporterAnimationType.Human;
+                        mi.SaveAndReimport();
+                    }
+
                     GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                     if (prefab != null)
                     {
                         GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, stageObj.transform);
-                        inst.name = $"GalleryModel_{i}";
+                        inst.name = $"GalleryModel_{profile.id}";
                         inst.transform.localPosition = Vector3.zero;
                         inst.transform.localRotation = Quaternion.identity;
 
                         Animator anim = inst.GetComponent<Animator>();
                         if (anim == null) anim = inst.AddComponent<Animator>();
                         anim.applyRootMotion = false;
+                        RuntimeAnimatorController ctrl = profile.id == PlayableCharacterId.CharleneCampos && charleneCtrl != null
+                            ? charleneCtrl
+                            : defaultCtrl;
                         if (ctrl != null) anim.runtimeAnimatorController = ctrl;
 
-                        ScaleToHeight(inst, anim, CharacterHeights[i], stageObj.transform.position.y);
-                        ApplyCharacterMaterial(inst, CharacterFolders[i], CharacterMaterials[i]);
+                        ScaleToHeight(inst, anim, profile.targetHeight, stageObj.transform.position.y);
+                        ApplyCharacterMaterial(inst, profile.modelFolder, profile.materialPath);
                         inst.SetActive(i == 0);
                         models[i] = inst;
                     }
@@ -177,7 +176,11 @@ namespace StreetsReign.Editor
                 measured = b.size.y;
             }
 
-            if (measured > 0.01f) inst.transform.localScale *= targetHeight / measured;
+            if (measured > 0.01f)
+            {
+                inst.transform.localScale *= targetHeight / measured;
+                Physics.SyncTransforms();
+            }
 
             Bounds sb = rends[0].bounds;
             for (int i = 1; i < rends.Length; i++) sb.Encapsulate(rends[i].bounds);
@@ -375,11 +378,20 @@ namespace StreetsReign.Editor
 
         private static void CreateCharacterPickerRow(Transform parent, MainMenuController controller, Font font, Sprite sprite, float yAnchor)
         {
-            string[] names = { "MEMPHIS", "JOHN JACKSON DURAN", "CHARLENE CAMPOS" };
-            for (int i = 0; i < names.Length; i++)
+            CharacterProfile[] profiles = GameMatchConfig.Profiles;
+            int cols = 3;
+            float colSpacing = 0.24f;
+            float rowSpacing = 0.068f;
+            float startX = 0.26f;
+            float topY = yAnchor + 0.07f;
+
+            for (int i = 0; i < profiles.Length; i++)
             {
-                float x = 0.25f + i * 0.25f;
-                Button btn = CreateButton(parent, $"Btn_Char_{i}", names[i], new Vector2(x, yAnchor), new Vector2(360f, 68f), new Color(0.18f, 0.22f, 0.3f, 0.95f), font, sprite);
+                int row = i / cols;
+                int col = i % cols;
+                float x = startX + col * colSpacing;
+                float y = topY - row * rowSpacing;
+                Button btn = CreateButton(parent, $"Btn_Char_{i}", profiles[i].displayName.ToUpperInvariant(), new Vector2(x, y), new Vector2(330f, 50f), new Color(0.18f, 0.22f, 0.3f, 0.95f), font, sprite);
                 UnityEventTools.AddIntPersistentListener(btn.onClick, controller.SelectCharacterByIndex, i);
             }
         }

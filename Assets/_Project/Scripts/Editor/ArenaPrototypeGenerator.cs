@@ -46,6 +46,7 @@ namespace StreetsReign.Editor
 
             GameObject player = CreateFighter("Player", new Vector3(0f, 0f, -3f), new Color(0.2f, 0.55f, 1f), true, 120f, 0);
             player.GetComponent<CombatantHealth>().Configure("Memphis", 120f, 100f, 0);
+            AttachAllPlayableVisualVariants(player.transform);
             PlayerInputReader inputReader = player.GetComponent<PlayerInputReader>();
             FighterController playerFighter = player.GetComponent<FighterController>();
 
@@ -161,6 +162,84 @@ namespace StreetsReign.Editor
             else
             {
                 Debug.LogWarning($"[StreetsReign] Nenhum .fbx encontrado em {CharleneModelFolder}.");
+            }
+        }
+
+        [MenuItem("StreetsReign/Apply Character/Jordy Jackson")]
+        public static void ApplyJordyToPlayer() => ApplyProfileToCurrentPlayer(PlayableCharacterId.JordyJackson);
+
+        [MenuItem("StreetsReign/Apply Character/Dayane Cristiny")]
+        public static void ApplyDayaneToPlayer() => ApplyProfileToCurrentPlayer(PlayableCharacterId.DayaneCristiny);
+
+        [MenuItem("StreetsReign/Apply Character/Marlon Grayson")]
+        public static void ApplyMarlonToPlayer() => ApplyProfileToCurrentPlayer(PlayableCharacterId.MarlonGrayson);
+
+        [MenuItem("StreetsReign/Apply Character/Jackeline Joara")]
+        public static void ApplyJackelineToPlayer() => ApplyProfileToCurrentPlayer(PlayableCharacterId.JackelineJoara);
+
+        [MenuItem("StreetsReign/Apply Character/Baron Dort")]
+        public static void ApplyBaronToPlayer() => ApplyProfileToCurrentPlayer(PlayableCharacterId.BaronDort);
+
+        [MenuItem("StreetsReign/Apply Character/Anastasia Svetlana")]
+        public static void ApplyAnastasiaToPlayer() => ApplyProfileToCurrentPlayer(PlayableCharacterId.AnastasiaSvetlana);
+
+        private static void ApplyProfileToCurrentPlayer(PlayableCharacterId id)
+        {
+            GameObject player = GameObject.Find("Player");
+            if (player == null)
+            {
+                Debug.LogWarning("[StreetsReign] Objeto 'Player' não encontrado na cena atual.");
+                return;
+            }
+
+            CharacterProfile profile = GameMatchConfig.GetProfile(id);
+            Transform existingVisual = player.transform.Find("Visual");
+            if (existingVisual != null) Object.DestroyImmediate(existingVisual.gameObject);
+
+            if (TryAttachCustomModel(player.transform, profile.modelFolder, profile.materialPath, profile.targetHeight))
+            {
+                if (player.TryGetComponent(out CombatantHealth health))
+                {
+                    health.Configure(profile.displayName, profile.baseHp, 100f, 0);
+                }
+                if (player.TryGetComponent(out FighterController fc))
+                {
+                    fc.ApplyProfileModifiers(profile.moveSpeedMultiplier, profile.damageMultiplier);
+                }
+                Hurtbox.EnsureHurtboxes(player);
+                AttackHitbox.EnsureHitboxes(player);
+                EditorSceneManager.MarkSceneDirty(player.scene);
+                EditorSceneManager.SaveScene(player.scene);
+                Debug.Log($"[StreetsReign] {profile.displayName} ({profile.heightLabel}) aplicado ao Player!");
+            }
+            else
+            {
+                Debug.LogWarning($"[StreetsReign] Nenhum .fbx encontrado em {profile.modelFolder}.");
+            }
+        }
+
+        private static void AttachAllPlayableVisualVariants(Transform playerRoot)
+        {
+            Transform existing = playerRoot.Find("VisualVariants");
+            if (existing != null) Object.DestroyImmediate(existing.gameObject);
+
+            GameObject variantsRoot = new GameObject("VisualVariants");
+            variantsRoot.transform.SetParent(playerRoot, false);
+
+            foreach (CharacterProfile profile in GameMatchConfig.Profiles)
+            {
+                if (string.IsNullOrEmpty(profile.modelFolder) || !AssetDatabase.IsValidFolder(profile.modelFolder)) continue;
+                GameObject holder = new GameObject($"Visual_{profile.id}");
+                holder.transform.SetParent(variantsRoot.transform, false);
+                if (TryAttachCustomModel(holder.transform, profile.modelFolder, profile.materialPath, profile.targetHeight))
+                {
+                    // Move o filho Visual para dentro do holder e desativa inicialmente (exceto se escolhido no Menu)
+                    holder.SetActive(false);
+                }
+                else
+                {
+                    Object.DestroyImmediate(holder);
+                }
             }
         }
 
@@ -750,9 +829,10 @@ namespace StreetsReign.Editor
                 {
                     float scaleFactor = targetHeight / measuredHeight;
                     instance.transform.localScale *= scaleFactor;
+                    Physics.SyncTransforms();
                 }
 
-                // Recalcula bounds após escala para posicionar os pés no chão
+                // Recalcula bounds após escala para posicionar os pés exatamente no chão
                 Bounds scaledBounds = renderers[0].bounds;
                 for (int i = 1; i < renderers.Length; i++)
                 {
@@ -760,7 +840,7 @@ namespace StreetsReign.Editor
                 }
 
                 minY = scaledBounds.min.y;
-                float footOffset = parent.position.y - minY + 0.03f;
+                float footOffset = parent.position.y - minY;
                 instance.transform.position += new Vector3(0f, footOffset, 0f);
 
                 ApplyTexturesIfMissing(renderers, folderPath, materialSavePath);

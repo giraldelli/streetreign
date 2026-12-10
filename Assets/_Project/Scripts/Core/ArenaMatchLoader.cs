@@ -19,6 +19,29 @@ namespace StreetsReign.Core
             {
                 CharacterProfile profile = GameMatchConfig.GetProfile(GameMatchConfig.SelectedCharacter);
                 playerHealth.Configure(profile.displayName, profile.baseHp, 100f, 0);
+
+                if (player.TryGetComponent(out FighterController fc))
+                {
+                    fc.ApplyProfileModifiers(profile.moveSpeedMultiplier, profile.damageMultiplier);
+                }
+
+                // Troca o modelo visual caso existam variantes pré-carregadas em Player
+                Transform visualsRoot = player.transform.Find("VisualVariants");
+                if (visualsRoot != null)
+                {
+                    string targetName = $"Visual_{profile.id}";
+                    bool found = false;
+                    foreach (Transform child in visualsRoot)
+                    {
+                        bool match = child.name == targetName;
+                        child.gameObject.SetActive(match);
+                        if (match) found = true;
+                    }
+
+                    Transform defaultVisual = player.transform.Find("Visual");
+                    if (defaultVisual != null) defaultVisual.gameObject.SetActive(!found);
+                    if (fc != null) fc.RefreshVisualReferences();
+                }
             }
 
             if (GameMatchConfig.SelectedMode == GameModeType.SinglePlayerStory) return;
