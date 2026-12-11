@@ -984,7 +984,7 @@ namespace StreetsReign.Characters
             if (_hitboxes == null) return;
             foreach (AttackHitbox hb in _hitboxes.Values)
             {
-                hb?.SetActive(false);
+                if (hb != null) hb.SetActive(false);
             }
         }
 

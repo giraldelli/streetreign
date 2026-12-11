@@ -193,6 +193,39 @@ namespace StreetsReign.Editor
             }
 
             CharacterProfile profile = GameMatchConfig.GetProfile(id);
+
+            if (Application.isPlaying)
+            {
+                Transform visualsRoot = player.transform.Find("VisualVariants");
+                if (visualsRoot != null)
+                {
+                    string targetName = $"Visual_{profile.id}";
+                    bool found = false;
+                    foreach (Transform child in visualsRoot)
+                    {
+                        bool match = child.name == targetName;
+                        child.gameObject.SetActive(match);
+                        if (match) found = true;
+                    }
+
+                    Transform defaultVisual = player.transform.Find("Visual");
+                    if (defaultVisual != null) defaultVisual.gameObject.SetActive(!found);
+
+                    if (found)
+                    {
+                        if (player.TryGetComponent(out CombatantHealth h))
+                            h.Configure(profile.displayName, profile.baseHp, 100f, 0);
+                        if (player.TryGetComponent(out FighterController ctrl))
+                        {
+                            ctrl.ApplyProfileModifiers(profile.moveSpeedMultiplier, profile.damageMultiplier);
+                            ctrl.RefreshVisualReferences();
+                        }
+                        Debug.Log($"[StreetsReign] {profile.displayName} ativado em Play Mode!");
+                        return;
+                    }
+                }
+            }
+
             Transform existingVisual = player.transform.Find("Visual");
             if (existingVisual != null) Object.DestroyImmediate(existingVisual.gameObject);
 
@@ -205,11 +238,15 @@ namespace StreetsReign.Editor
                 if (player.TryGetComponent(out FighterController fc))
                 {
                     fc.ApplyProfileModifiers(profile.moveSpeedMultiplier, profile.damageMultiplier);
+                    fc.RefreshVisualReferences();
                 }
                 Hurtbox.EnsureHurtboxes(player);
                 AttackHitbox.EnsureHitboxes(player);
-                EditorSceneManager.MarkSceneDirty(player.scene);
-                EditorSceneManager.SaveScene(player.scene);
+                if (!Application.isPlaying)
+                {
+                    EditorSceneManager.MarkSceneDirty(player.scene);
+                    EditorSceneManager.SaveScene(player.scene);
+                }
                 Debug.Log($"[StreetsReign] {profile.displayName} ({profile.heightLabel}) aplicado ao Player!");
             }
             else

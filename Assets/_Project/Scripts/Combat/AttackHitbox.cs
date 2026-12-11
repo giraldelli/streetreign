@@ -70,7 +70,7 @@ namespace StreetsReign.Combat
             var map = new Dictionary<HitboxLimb, AttackHitbox>();
             if (fighterRoot == null) return map;
 
-            foreach (AttackHitbox existing in fighterRoot.GetComponentsInChildren<AttackHitbox>(true))
+            foreach (AttackHitbox existing in fighterRoot.GetComponentsInChildren<AttackHitbox>(false))
             {
                 map[existing.Limb] = existing;
             }
